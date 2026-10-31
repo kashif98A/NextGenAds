@@ -127,6 +127,41 @@ class AdLoadControllerTest {
     }
 
     @Test
+    fun explicitLoadDuringBackoff_doesNotStartASecondRetryChain() = runTest {
+        val controller = AdLoadController(this, { true }, "test")
+        var requests = 0
+        lateinit var load: () -> Unit
+        load = {
+            if (controller.tryStart()) {
+                requests++
+                controller.onFailed(ErrorCode.NO_FILL) { load() }
+            }
+        }
+        load()
+        // Explicit loads (preload on foreground, a navigation) keep arriving during the backoff
+        repeat(20) {
+            testScheduler.advanceTimeBy(500)
+            controller.resetRetries()
+            load()
+        }
+        advanceUntilIdle()
+        assertEquals("one request plus its retries, no extra chains", 1 + AdLoadController.DEFAULT_MAX_RETRIES, requests)
+    }
+
+    @Test
+    fun afterGivingUp_unitRestsBeforeTheNextLoad() = runTest {
+        val controller = AdLoadController(this, { true }, "test")
+        repeat(AdLoadController.DEFAULT_MAX_RETRIES + 1) {
+            controller.tryStart()
+            controller.onFailed(ErrorCode.NO_FILL) {}
+            if (it < AdLoadController.DEFAULT_MAX_RETRIES) advanceUntilIdle()
+        }
+        assertFalse("must rest after giving up", controller.tryStart())
+        testScheduler.advanceTimeBy(AdLoadController.GIVE_UP_COOLDOWN_MS + 1)
+        assertTrue(controller.tryStart())
+    }
+
+    @Test
     fun loadSlot_isExclusive_andReleasedByFailureOrAbort() = runTest {
         val controller = AdLoadController(this, { true }, "test")
         assertTrue(controller.tryStart())
