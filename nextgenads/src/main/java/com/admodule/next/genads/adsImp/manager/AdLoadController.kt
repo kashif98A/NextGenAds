@@ -15,10 +15,13 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * - [tryStart] atomically claims the single in-flight load slot, so concurrent triggers (network
  *   restore, foreground, retry, a button tap) can never fire two requests for the same unit.
- * - [onFailed] retries ONLY errors that can succeed later (no fill / network / timeout / internal),
- *   at most [maxRetries] times with exponential backoff, and never while the app is backgrounded.
- *   Endless retries on no-fill burn requests, lower the match rate and can get the app throttled.
- *   A deferred retry is picked up again by the foreground preload in [AdsManager].
+ * - [onFailed] retries ONLY transient errors (network / timeout / internal), at most [maxRetries]
+ *   times with exponential backoff, and never while the app is backgrounded. A deferred retry is
+ *   picked up again by the foreground preload in [AdsManager].
+ * - NO_FILL is never retried: there is no inventory for this user right now, so a retry seconds
+ *   later almost always no-fills again and only adds an unmatched request (lower match rate).
+ *   Instead the unit rests ([NO_FILL_REST_BASE_MS], doubling per consecutive no-fill up to
+ *   [NO_FILL_REST_MAX_MS]) so the explicit loads that keep arriving can't fire a request each.
  * - While a retry is scheduled, the unit is busy: explicit loads neither fire a request nor reset
  *   the budget, so a preload or button tap during the backoff can't start a second retry chain.
  * - After giving up on a retryable error the unit rests for [GIVE_UP_COOLDOWN_MS] before any new
@@ -35,6 +38,8 @@ internal class AdLoadController(
 
     private val loading = AtomicBoolean(false)
     private val retryAttempt = AtomicInteger(0)
+    /** Consecutive no-fills since the last successful load; drives the no-fill rest. */
+    private val noFillStreak = AtomicInteger(0)
     /** The scheduled retry, while waiting out its backoff. */
     private val pendingRetry = AtomicReference<Job?>(null)
     /** The rest after giving up, while it lasts. */
@@ -55,6 +60,7 @@ internal class AdLoadController(
     fun onLoaded() {
         loading.set(false)
         retryAttempt.set(0)
+        noFillStreak.set(0)
         pendingRetry.getAndSet(null)?.cancel()
         cooldown.getAndSet(null)?.cancel()
     }
@@ -77,6 +83,15 @@ internal class AdLoadController(
      */
     fun onFailed(code: LoadAdError.ErrorCode, reload: () -> Unit): Long? {
         loading.set(false)
+        if (code == LoadAdError.ErrorCode.NO_FILL) {
+            val streak = noFillStreak.incrementAndGet()
+            val restMs = (NO_FILL_REST_BASE_MS shl (streak - 1).coerceAtMost(5))
+                .coerceAtMost(NO_FILL_REST_MAX_MS)
+            Log.w(tag, "No fill (#$streak in a row); not retrying, resting $restMs ms before the next load.")
+            pendingRetry.getAndSet(null)?.cancel()
+            cooldown.getAndSet(scope.launch { delay(restMs) })?.cancel()
+            return null
+        }
         if (code !in RETRYABLE_ERRORS) {
             Log.w(tag, "Load error $code is not retryable; waiting for the next explicit load.")
             return null
@@ -110,9 +125,11 @@ internal class AdLoadController(
         internal const val MAX_DELAY_MS = 64_000L
         /** Rest after giving up; at least as long as a whole retry chain (2+4+8+16 s). */
         internal const val GIVE_UP_COOLDOWN_MS = 60_000L
+        /** First rest after a no-fill; doubles per consecutive no-fill. */
+        internal const val NO_FILL_REST_BASE_MS = 15_000L
+        internal const val NO_FILL_REST_MAX_MS = 5 * 60_000L
 
         internal val RETRYABLE_ERRORS = setOf(
-            LoadAdError.ErrorCode.NO_FILL,
             LoadAdError.ErrorCode.NETWORK_ERROR,
             LoadAdError.ErrorCode.TIMEOUT,
             LoadAdError.ErrorCode.INTERNAL_ERROR

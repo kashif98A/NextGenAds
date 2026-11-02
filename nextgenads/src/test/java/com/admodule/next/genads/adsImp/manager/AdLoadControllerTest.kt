@@ -43,10 +43,49 @@ class AdLoadControllerTest {
     }
 
     @Test
-    fun noFill_retriesFourTimesWithExponentialBackoff_thenGivesUp() = runTest {
-        val reloadTimes = failEveryAttempt(ErrorCode.NO_FILL)
+    fun networkError_retriesFourTimesWithExponentialBackoff_thenGivesUp() = runTest {
+        val reloadTimes = failEveryAttempt(ErrorCode.NETWORK_ERROR)
         // Delays 2s, 4s, 8s, 16s → cumulative virtual time of each reload.
         assertEquals(listOf(2_000L, 6_000L, 14_000L, 30_000L), reloadTimes)
+    }
+
+    @Test
+    fun noFill_isNeverRetried() = runTest {
+        assertEquals(emptyList<Long>(), failEveryAttempt(ErrorCode.NO_FILL))
+    }
+
+    @Test
+    fun noFill_restsTheUnit_doublingPerConsecutiveNoFill() = runTest {
+        val controller = AdLoadController(this, { true }, "test")
+        var rest = AdLoadController.NO_FILL_REST_BASE_MS
+        repeat(3) {
+            assertTrue(controller.tryStart())
+            assertEquals(null, controller.onFailed(ErrorCode.NO_FILL) {})
+            testScheduler.advanceTimeBy(rest - 1)
+            controller.resetRetries() // explicit loads during the rest don't end it
+            assertFalse("must rest ${rest}ms after no-fill #${it + 1}", controller.tryStart())
+            testScheduler.advanceTimeBy(2)
+            rest *= 2
+        }
+        // A fill resets the streak: the next no-fill rests the base time again.
+        assertTrue(controller.tryStart())
+        controller.onLoaded()
+        assertTrue(controller.tryStart())
+        controller.onFailed(ErrorCode.NO_FILL) {}
+        testScheduler.advanceTimeBy(AdLoadController.NO_FILL_REST_BASE_MS + 1)
+        assertTrue(controller.tryStart())
+    }
+
+    @Test
+    fun noFillRest_isCapped() = runTest {
+        val controller = AdLoadController(this, { true }, "test")
+        repeat(20) {
+            controller.tryStart()
+            controller.onFailed(ErrorCode.NO_FILL) {}
+            testScheduler.advanceTimeBy(AdLoadController.NO_FILL_REST_MAX_MS + 1)
+            assertTrue("rest must never exceed the cap", controller.tryStart())
+            controller.onAborted()
+        }
     }
 
     @Test
@@ -55,10 +94,13 @@ class AdLoadControllerTest {
         val returned = mutableListOf<Long?>()
         repeat(AdLoadController.DEFAULT_MAX_RETRIES + 1) {
             controller.tryStart()
-            returned += controller.onFailed(ErrorCode.NO_FILL) {}
+            returned += controller.onFailed(ErrorCode.TIMEOUT) {}
             advanceUntilIdle()
         }
         assertEquals(listOf(2_000L, 4_000L, 8_000L, 16_000L, null), returned)
+
+        controller.tryStart()
+        assertEquals(null, controller.onFailed(ErrorCode.NO_FILL) {})
 
         controller.tryStart()
         assertEquals(null, controller.onFailed(ErrorCode.INVALID_REQUEST) {})
@@ -66,7 +108,7 @@ class AdLoadControllerTest {
 
     @Test
     fun everyRetryableError_isRetriedExactlyMaxTimes() = runTest {
-        for (code in listOf(ErrorCode.NO_FILL, ErrorCode.NETWORK_ERROR, ErrorCode.TIMEOUT, ErrorCode.INTERNAL_ERROR)) {
+        for (code in listOf(ErrorCode.NETWORK_ERROR, ErrorCode.TIMEOUT, ErrorCode.INTERNAL_ERROR)) {
             assertEquals("$code", AdLoadController.DEFAULT_MAX_RETRIES, failEveryAttempt(code).size)
         }
     }
@@ -74,7 +116,7 @@ class AdLoadControllerTest {
     @Test
     fun nonRetryableErrors_areNeverRetried() = runTest {
         val nonRetryable = ErrorCode.values().filterNot { it in AdLoadController.RETRYABLE_ERRORS }
-        assertTrue(nonRetryable.containsAll(listOf(ErrorCode.INVALID_REQUEST, ErrorCode.APP_ID_MISSING, ErrorCode.NOT_FOUND)))
+        assertTrue(nonRetryable.containsAll(listOf(ErrorCode.NO_FILL, ErrorCode.INVALID_REQUEST, ErrorCode.APP_ID_MISSING, ErrorCode.NOT_FOUND)))
         for (code in nonRetryable) {
             assertEquals("$code must not retry", emptyList<Long>(), failEveryAttempt(code))
         }
@@ -82,7 +124,7 @@ class AdLoadControllerTest {
 
     @Test
     fun backgroundedApp_defersRetry() = runTest {
-        assertEquals(emptyList<Long>(), failEveryAttempt(ErrorCode.NO_FILL, foreground = { false }))
+        assertEquals(emptyList<Long>(), failEveryAttempt(ErrorCode.NETWORK_ERROR, foreground = { false }))
     }
 
     @Test
@@ -91,7 +133,7 @@ class AdLoadControllerTest {
         var reloads = 0
         repeat(3) {
             controller.tryStart()
-            controller.onFailed(ErrorCode.NO_FILL) { reloads++ }
+            controller.onFailed(ErrorCode.NETWORK_ERROR) { reloads++ }
             advanceUntilIdle()
         }
         assertEquals(3, reloads)
@@ -103,7 +145,7 @@ class AdLoadControllerTest {
         val start = currentTime
         var reloadedAt = -1L
         controller.tryStart()
-        controller.onFailed(ErrorCode.NO_FILL) { reloadedAt = currentTime }
+        controller.onFailed(ErrorCode.NETWORK_ERROR) { reloadedAt = currentTime }
         advanceUntilIdle()
         assertEquals(2_000L, reloadedAt - start)
     }
@@ -114,14 +156,14 @@ class AdLoadControllerTest {
         var reloads = 0
         repeat(AdLoadController.DEFAULT_MAX_RETRIES + 1) {
             controller.tryStart()
-            controller.onFailed(ErrorCode.NO_FILL) { reloads++ }
+            controller.onFailed(ErrorCode.NETWORK_ERROR) { reloads++ }
             advanceUntilIdle()
         }
         assertEquals(AdLoadController.DEFAULT_MAX_RETRIES, reloads)
 
         controller.resetRetries() // an explicit loadAd()
         controller.tryStart()
-        controller.onFailed(ErrorCode.NO_FILL) { reloads++ }
+        controller.onFailed(ErrorCode.NETWORK_ERROR) { reloads++ }
         advanceUntilIdle()
         assertEquals(AdLoadController.DEFAULT_MAX_RETRIES + 1, reloads)
     }
@@ -134,7 +176,7 @@ class AdLoadControllerTest {
         load = {
             if (controller.tryStart()) {
                 requests++
-                controller.onFailed(ErrorCode.NO_FILL) { load() }
+                controller.onFailed(ErrorCode.NETWORK_ERROR) { load() }
             }
         }
         load()
@@ -153,7 +195,7 @@ class AdLoadControllerTest {
         val controller = AdLoadController(this, { true }, "test")
         repeat(AdLoadController.DEFAULT_MAX_RETRIES + 1) {
             controller.tryStart()
-            controller.onFailed(ErrorCode.NO_FILL) {}
+            controller.onFailed(ErrorCode.NETWORK_ERROR) {}
             if (it < AdLoadController.DEFAULT_MAX_RETRIES) advanceUntilIdle()
         }
         assertFalse("must rest after giving up", controller.tryStart())

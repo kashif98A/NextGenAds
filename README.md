@@ -41,7 +41,7 @@ SDK**. It covers every AdMob format: App Open, Interstitial, Rewarded, Rewarded 
 
 | | Version |
 | --- | --- |
-| **NextGenAds library** | **1.1.4** |
+| **NextGenAds library** | **1.1.5** |
 | Next-Gen Google Mobile Ads SDK (`ads-mobile-sdk`) | 1.5.0 |
 | User Messaging Platform (UMP, consent) | 4.0.0 |
 | Kotlin | 2.4.21 (JVM target 17) |
@@ -55,6 +55,18 @@ The library exposes `ads-mobile-sdk` and `user-messaging-platform` as `api` depe
 app gets those SDK classes automatically and doesn't need to declare them.
 
 ## What's new
+
+### 1.1.5
+
+- **No fill is no longer retried.** A no-fill means there is no ad for this user right now; retrying
+  2–16 seconds later almost always no-fills again and only adds unmatched requests, which lowered
+  the match rate. Instead the unit rests for 15 seconds, doubling with each no-fill in a row (up to
+  5 minutes), and a successful load resets that. `loadAd()` calls during the rest do nothing.
+- Network, timeout and internal errors are still retried as before.
+- `AdEvent.LoadFailed` for `NO_FILL` now has `retryInMs = null` (`willRetry == false`). If you wait
+  for a full-screen ad (e.g. a splash ad with a timeout), stop waiting on that event.
+- Applies to interstitial, App Open, rewarded and rewarded interstitial. Natives already never
+  auto-retried. No API changes.
 
 ### 1.1.4
 
@@ -120,8 +132,8 @@ dark text and your theme's `primary` color for the "Ad" badge and button.
 - **App Open ads now show when the user returns to the app.** They never appear on top of another
   full-screen ad, and they're skipped right after the user taps an ad.
 - **Native ad pool.** Native ads are preloaded and reused, so a loaded native ad is never wasted.
-- **Retries are limited.** A failed load is retried at most 4 times, only for temporary errors, and
-  never while the app is in the background.
+- **Retries are limited.** A failed load is retried at most 4 times, only for temporary errors
+  (not no fill), and never while the app is in the background.
 - **Banners and natives stay on screen during short network drops.**
 - **The App ID goes in the manifest.** UMP needs it there (see [Installation](#installation)).
 - **Fixed:** before 1.1.0 the consent request failed on a fresh install, so no ads ever loaded.
@@ -150,7 +162,7 @@ dependencyResolutionManagement {
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.kashif98A:NextGenAds:1.1.4") // the git tag (or a commit hash)
+    implementation("com.github.kashif98A:NextGenAds:1.1.5") // the git tag (or a commit hash)
 }
 ```
 
@@ -692,7 +704,8 @@ Designed so that **an ad that loads gets shown** (show rate) without wasting req
 | Behaviour | Detail |
 | --- | --- |
 | **Consent first** | Nothing loads before `canRequestAds` is true and the SDK has started. Returning users start right away. |
-| **Limited retries** | Only temporary errors (no fill, network, timeout, internal) are retried: at most **4 times**, after 2 s, 4 s, 8 s and 16 s, and **never in the background**. Any `loadAd()` call, or the app returning to the foreground, starts a fresh set of retries. |
+| **Limited retries** | Only temporary errors (network, timeout, internal) are retried: at most **4 times**, after 2 s, 4 s, 8 s and 16 s, and **never in the background**. Any `loadAd()` call, or the app returning to the foreground, starts a fresh set of retries. |
+| **No retry on no fill** | A `NO_FILL` is not retried. The unit rests 15 s, doubling per consecutive no-fill up to 5 min; `loadAd()` during the rest does nothing. A successful load resets it. |
 | **One load at a time** | Each ad unit has at most one request in progress, even when several things trigger a load at once. |
 | **Expiry** | 4 h for App Open, 1 h for the others and for natives. An expired ad is reloaded, never shown. |
 | **Auto reload** | When a full-screen ad closes or fails to show, the next one starts loading. |
@@ -718,7 +731,7 @@ ANDROID_SERIAL=<device-serial> ./gradlew :app:connectedDebugAndroidTest \
 | Suite | What it checks |
 | --- | --- |
 | `AdStatsTest` (JVM) | Match rate, show rate, expired and revenue counting per format and in total |
-| `AdLoadControllerTest` (JVM) | Which errors retry; max 4 retries at 2 s / 4 s / 8 s / 16 s; no retry in the background; the retry count resets after a success; one load in progress per unit, even with 64 threads competing |
+| `AdLoadControllerTest` (JVM) | Which errors retry (no fill never does; it rests the unit 15 s, doubling, max 5 min); max 4 retries at 2 s / 4 s / 8 s / 16 s; no retry in the background; the retry count resets after a success; one load in progress per unit, even with 64 threads competing |
 | `RetryOnDeviceTest` | An ad unit the real SDK rejects gets exactly 5 requests (the first + 4 retries) at the intervals above, then stops. Counted from `AdEvent`s, not Logcat |
 | `ExpiryOnDeviceTest` | Default expiry times; for every format, an expired ad is refused, never shown, and replaced with a fresh one; the native pool throws away stale ads |
 | `EeaConsentOnDeviceTest` | The EEA form appears, ads stay blocked until the user answers, Consent and Do not consent both work, and Privacy options opens the form again |
@@ -758,7 +771,8 @@ traffic.
 | Banner or native missing when the screen opens | Inline ads render nothing until the SDK has started (they appear by themselves once it has). Wrapping them in `if (isInitialized)` lets you show your own placeholder meanwhile (see [Banners](#banners)). |
 | App Open shows over the splash screen | Add the splash to `appOpenManager.excludedActivities`. |
 | App Open shows after a share or purchase screen | Call `adsManager.skipNextAppOpen()` before sending the user out of the app. |
-| Logcat: `Giving up after 4 retries` | The unit has no fill, or the ad unit ID is wrong. In SDK 1.5.0 an **invalid ad unit is reported as `NETWORK_ERROR` (HTTP 400/403)**, so check the ID first. |
+| Logcat: `No fill (#N in a row); not retrying` | No inventory for this user right now; the unit rests and loads again on the next `loadAd()` after the rest. A long streak in every country usually means a new or wrong ad unit. |
+| Logcat: `Giving up after 4 retries` | The network keeps failing, or the ad unit ID is wrong. In SDK 1.5.0 an **invalid ad unit is reported as `NETWORK_ERROR` (HTTP 400/403)**, so check the ID first. |
 | Logcat: `AdMob native ad validator` popup | A debug-only Google check on test devices. "No implementation issues found" is the expected result. |
 
 ---
