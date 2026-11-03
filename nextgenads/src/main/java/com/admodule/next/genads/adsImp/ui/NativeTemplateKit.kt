@@ -266,20 +266,20 @@ internal fun mediaHeightFor(context: Context, nativeAd: NativeAd, horizontalInse
  * For compact templates that have no media slot: a MediaView to show ONLY when the ad carries video,
  * or null. AdMob requires video to play in a registered MediaView (the native ad validator flags
  * "MediaView not used for main image or video asset"), and a compact template can't choose which
- * ad the shared pool hands it. Image ads keep the compact layout; video ads get a media block of at
- * least the policy minimum height above it.
+ * ad the shared pool hands it. Image ads keep the compact layout; video ads get a media block of
+ * exactly the policy minimum height above it.
  */
 internal fun videoMediaOrNull(
     context: Context,
     colors: NativeTemplateColors,
-    nativeAd: NativeAd,
-    horizontalInsetDp: Int
+    nativeAd: NativeAd
 ): MediaView? {
     if (!nativeAd.mediaContent.hasVideoContent) return null
     return templateMedia(
         context, colors,
         widthPx = MATCH,
-        heightPx = mediaHeightFor(context, nativeAd, horizontalInsetDp, maxDp = 200)
+        // Policy minimum only, so a video ad grows a compact template as little as allowed.
+        heightPx = context.dp(MIN_MEDIA_DP)
     ).apply {
         layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { bottomMargin = context.dp(10) }
     }

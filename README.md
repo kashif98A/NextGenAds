@@ -41,7 +41,7 @@ SDK**. It covers every AdMob format: App Open, Interstitial, Rewarded, Rewarded 
 
 | | Version |
 | --- | --- |
-| **NextGenAds library** | **1.1.5** |
+| **NextGenAds library** | **1.1.6** |
 | Next-Gen Google Mobile Ads SDK (`ads-mobile-sdk`) | 1.5.0 |
 | User Messaging Platform (UMP, consent) | 4.0.0 |
 | Kotlin | 2.4.21 (JVM target 17) |
@@ -55,6 +55,13 @@ The library exposes `ads-mobile-sdk` and `user-messaging-platform` as `api` depe
 app gets those SDK classes automatically and doesn't need to declare them.
 
 ## What's new
+
+### 1.1.6
+
+- **Video ads grow small templates less.** When a video ad lands in `NativeSmallAdView` or
+  `NativeBannerAdView`, its MediaView is now exactly the AdMob policy minimum of 120dp tall instead
+  of up to 200dp, so the ad stays close to the size of an image ad. Image ads are unchanged.
+- No API changes.
 
 ### 1.1.5
 
@@ -162,7 +169,7 @@ dependencyResolutionManagement {
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.kashif98A:NextGenAds:1.1.5") // the git tag (or a commit hash)
+    implementation("com.github.kashif98A:NextGenAds:1.1.6") // the git tag (or a commit hash)
 }
 ```
 

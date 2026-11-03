@@ -75,7 +75,7 @@ private class SmallFrame(val adView: NativeAdView, val root: LinearLayout, val m
 private fun smallFrame(context: Context, nativeAd: NativeAd, colors: NativeTemplateColors): SmallFrame {
     val adView = templateCard(context, colors)
     val root = vertical(context)
-    val media = videoMediaOrNull(context, colors, nativeAd, horizontalInsetDp = 60)
+    val media = videoMediaOrNull(context, colors, nativeAd)
     if (media != null) root.addView(media)
     adView.addView(root)
     return SmallFrame(adView, root, media)

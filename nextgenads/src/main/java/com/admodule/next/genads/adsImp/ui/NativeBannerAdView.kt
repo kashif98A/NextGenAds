@@ -41,7 +41,7 @@ private fun createNativeBannerView(
 ): NativeAdView {
     val adView = templateCard(context, colors, paddingDp = 10, cornerDp = 14, horizontalPaddingDp = 8)
     val root = vertical(context)
-    val media = videoMediaOrNull(context, colors, nativeAd, horizontalInsetDp = 52)
+    val media = videoMediaOrNull(context, colors, nativeAd)
     if (media != null) root.addView(media)
     val row = horizontal(context)
 
