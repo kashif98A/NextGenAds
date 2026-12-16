@@ -39,6 +39,7 @@ import com.admodule.next.genads.adsImp.ui.AdStartingDialog
 import com.admodule.next.genads.adsImp.ui.AdaptiveBannerAdView
 import com.admodule.next.genads.adsImp.ui.BannerAdView
 import com.admodule.next.genads.adsImp.ui.CollapsibleNativeAdScaffold
+import com.admodule.next.genads.adsImp.ui.CollapsibleNativeAdScaffold2
 import com.admodule.next.genads.adsImp.ui.CollapsibleBannerAdView
 import com.admodule.next.genads.adsImp.ui.NativeBannerAdView
 import com.admodule.next.genads.adsImp.ui.NativeFeedAdView
@@ -119,6 +120,11 @@ class MainActivity : ComponentActivity() {
 
                     "collapsible" -> CollapsibleNativeDemoScreen(onBack = { currentScreen = "dashboard" })
 
+                    "collapsible2" -> CollapsibleNativeDemoScreen(
+                        onBack = { currentScreen = "dashboard" },
+                        secondDesign = true
+                    )
+
                     else -> {
                         var currentSection by remember { mutableStateOf("status") }
                         val scrollState = rememberScrollState()
@@ -151,6 +157,7 @@ class MainActivity : ComponentActivity() {
                                 scrollState = scrollState,
                                 onNavigateNext = { currentScreen = "next" },
                                 onOpenCollapsibleDemo = { currentScreen = "collapsible" },
+                                onOpenCollapsible2Demo = { currentScreen = "collapsible2" },
                                 privacyOptionsRequired = privacyOptionsRequired,
                                 onPrivacyOptions = { consentManager.showPrivacyOptionsForm(this@MainActivity) },
                                 modifier = Modifier.padding(innerPadding)
@@ -225,6 +232,7 @@ class MainActivity : ComponentActivity() {
         scrollState: ScrollState,
         onNavigateNext: () -> Unit,
         onOpenCollapsibleDemo: () -> Unit,
+        onOpenCollapsible2Demo: () -> Unit,
         privacyOptionsRequired: Boolean,
         onPrivacyOptions: () -> Unit,
         modifier: Modifier = Modifier
@@ -677,8 +685,8 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text(
                                 "Anchored at the bottom of the screen like a collapsible banner: opens " +
-                                    "expanded over the content, the tab on the right of its top edge collapses it to a " +
-                                    "strip and expands it again.",
+                                    "expanded over the content, the round button in its top-right corner collapses it to a " +
+                                    "compact ad (media, rating, text).",
                                 fontSize = 12.sp,
                                 color = Color(0xFF44474E),
                                 textAlign = TextAlign.Center
@@ -690,6 +698,15 @@ class MainActivity : ComponentActivity() {
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Text("Open anchored demo", fontWeight = FontWeight.Bold)
+                            }
+                            // Same ad, but collapsed it has a full-width button below the other assets.
+                            Button(
+                                onClick = onOpenCollapsible2Demo,
+                                modifier = Modifier.testTag("native_collapsible2_demo_button"),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF005FB0)),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Open anchored demo 2", fontWeight = FontWeight.Bold)
                             }
                         }
                         3 -> NativeBannerAdView(
@@ -796,16 +813,13 @@ class MainActivity : ComponentActivity() {
 
     /**
      * HOW TO SHOW A COLLAPSIBLE NATIVE AD: wrap the screen in CollapsibleNativeAdScaffold. The ad is
-     * pinned to the bottom, opens expanded over the content, and collapses / expands from the tab on
-     * its top edge. `padding` keeps the content clear of the collapsed strip and the navigation bar.
+     * pinned to the bottom, opens expanded over the content, and collapses from the button in
+     * its top-right corner. `padding` keeps the content clear of the collapsed ad and the navigation bar.
      */
     @Composable
-    fun CollapsibleNativeDemoScreen(onBack: () -> Unit) {
+    fun CollapsibleNativeDemoScreen(onBack: () -> Unit, secondDesign: Boolean = false) {
         BackHandler(onBack = onBack)
-        CollapsibleNativeAdScaffold(
-            adsManager = adsManager,
-            modifier = Modifier.background(Color(0xFFF7F9FF))
-        ) { padding ->
+        val screen: @Composable (PaddingValues) -> Unit = { padding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -815,11 +829,11 @@ class MainActivity : ComponentActivity() {
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Collapsible native", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1C1B1F))
+                Text(if (secondDesign) "Collapsible native 2" else "Collapsible native", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1C1B1F))
                 Text(
-                    "The ad below opened expanded over this screen. Tap the tab on the right of its top edge to collapse " +
-                        "it to a strip, and again to expand it. Scroll: the content always stays clear of the " +
-                        "collapsed strip.",
+                    "The ad below opened expanded over this screen. Tap the round button in its top-right corner to collapse " +
+                        "it: media, rating and text stay visible. Scroll: the " +
+                        "content always stays clear of the collapsed ad.",
                     fontSize = 13.sp,
                     color = Color(0xFF44474E)
                 )
@@ -840,6 +854,12 @@ class MainActivity : ComponentActivity() {
                     Text("Back to Dashboard", fontWeight = FontWeight.Bold)
                 }
             }
+        }
+        val background = Modifier.background(Color(0xFFF7F9FF))
+        if (secondDesign) {
+            CollapsibleNativeAdScaffold2(adsManager = adsManager, modifier = background, content = screen)
+        } else {
+            CollapsibleNativeAdScaffold(adsManager = adsManager, modifier = background, content = screen)
         }
     }
 

@@ -41,7 +41,7 @@ SDK**. It covers every AdMob format: App Open, Interstitial, Rewarded, Rewarded 
 
 | | Version |
 | --- | --- |
-| **NextGenAds library** | **1.1.6** |
+| **NextGenAds library** | **1.1.7** |
 | Next-Gen Google Mobile Ads SDK (`ads-mobile-sdk`) | 1.5.0 |
 | User Messaging Platform (UMP, consent) | 4.0.0 |
 | Kotlin | 2.4.21 (JVM target 17) |
@@ -55,6 +55,19 @@ The library exposes `ads-mobile-sdk` and `user-messaging-platform` as `api` depe
 app gets those SDK classes automatically and doesn't need to declare them.
 
 ## What's new
+
+### 1.1.7
+
+- **Collapsible native redesigned to match Google's collapsible banner.** A flat, round chevron button
+  in the ad's top-right corner slides it down. The collapsed ad keeps its media, headline, ★ rating,
+  body and button.
+- **Collapsing is now final**, like the banner: the button disappears and the ad can't be expanded
+  again. The collapsed ad is also taller than the old strip for image ads, so the scaffold reserves
+  more space.
+- **New second design:** `CollapsibleNativeAdScaffold2` / `NativeCollapsibleAdView2` collapse to a small
+  image with a full-width button below.
+- **`AdUnitIds.COLLAPSIBLE_BANNER`** is now Google's collapsible test unit, so the test banner expands.
+- Existing calls compile unchanged.
 
 ### 1.1.6
 
@@ -169,7 +182,7 @@ dependencyResolutionManagement {
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.kashif98A:NextGenAds:1.1.6") // the git tag (or a commit hash)
+    implementation("com.github.kashif98A:NextGenAds:1.1.7") // the git tag (or a commit hash)
 }
 ```
 
@@ -518,7 +531,8 @@ NativeLargeAdView(adsManager)        // app-install card: big media, icon, ★ r
 | --- | --- | --- |
 | `NativeSmallAdView` | Inside screens with little space | Only for video ads (see below) |
 | `NativeMediumAdView` | General content screens | Always, 160dp |
-| `CollapsibleNativeAdScaffold` | Pinned to the bottom of the screen like a collapsible banner (see below) | Expanded: 120–160dp. Collapsed: hidden for image ads, 120dp for video ads (AdMob requires video to stay visible) |
+| `CollapsibleNativeAdScaffold` | Pinned to the bottom of the screen like a collapsible banner (see below) | Expanded: full width, 120–200dp. Collapsed: 120×120dp on the left |
+| `CollapsibleNativeAdScaffold2` | The same, with a small image and full-width button when collapsed | Expanded: same as above. Collapsed: only for video ads, 120×120dp |
 | `NativeBannerAdView` | List rows, bottom bars | Only for video ads (see below) |
 | `NativeHorizontalAdView` | News / article lists with thumbnails | Always, 120×120dp |
 | `NativeFeedAdView` | Between posts in a feed | Always, edge to edge |
@@ -526,15 +540,21 @@ NativeLargeAdView(adsManager)        // app-install card: big media, icon, ★ r
 
 **Collapsible native (works like a collapsible banner).** Wrap the screen in
 `CollapsibleNativeAdScaffold`. The ad is pinned to the bottom of the screen, slides up **expanded over
-the content**, and the tab on the right of its top edge **collapses** it to a slim strip (small icon, headline,
-inline button) and **expands** it again. The content gets a bottom padding equal to the collapsed
-strip (plus the navigation bar), so it is never hidden behind it:
+the content**, and the round chevron button in its top-right corner slides it down to a **collapsed** ad that
+stays pinned (media on the left; headline, ★ rating, body and button on the right). As with the banner,
+collapsing is final: the button disappears afterwards. The content gets a bottom padding equal to the collapsed
+ad (plus the navigation bar), so it is never hidden behind it:
 
 ```kotlin
 CollapsibleNativeAdScaffold(adsManager, startCollapsed = false) { padding ->
     MyScreenContent(Modifier.padding(padding))
 }
 ```
+
+**Second design:** `CollapsibleNativeAdScaffold2` takes the same parameters and behaves the same, but its
+collapsed ad has a small image (the 64dp app icon), headline, ★ rating and body on top and a
+**full-width button** below them. Video ads keep 120dp media there, as AdMob requires
+(`NativeCollapsibleAdView2` without the scaffold).
 
 `NativeCollapsibleAdView(adsManager)` is the same ad without the scaffold, for anchoring it yourself
 (e.g. in a `Scaffold`'s `bottomBar`); there the expanded ad pushes the content up instead of

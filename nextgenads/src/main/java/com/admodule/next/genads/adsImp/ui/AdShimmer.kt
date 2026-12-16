@@ -158,7 +158,7 @@ internal fun NativeBannerPlaceholder(modifier: Modifier = Modifier) {
 
 /** Loading skeleton for [NativeHorizontalAdView]: square media on the left, text on the right, CTA below. */
 @Composable
-internal fun NativeHorizontalPlaceholder(modifier: Modifier = Modifier) {
+internal fun NativeHorizontalPlaceholder(modifier: Modifier = Modifier, ctaBelow: Boolean = true) {
     val brush = rememberShimmerBrush()
     Column(
         modifier = modifier
@@ -181,6 +181,6 @@ internal fun NativeHorizontalPlaceholder(modifier: Modifier = Modifier) {
                 Bone(brush, Modifier.fillMaxWidth(0.9f).height(10.dp), corner = 6.dp)
             }
         }
-        Bone(brush, Modifier.fillMaxWidth().height(44.dp), corner = 12.dp)
+        if (ctaBelow) Bone(brush, Modifier.fillMaxWidth().height(44.dp), corner = 12.dp)
     }
 }
